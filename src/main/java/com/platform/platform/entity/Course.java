@@ -52,6 +52,10 @@ public class Course {
     @Column(name = "rate")
     private float rate;
 
+    /** ONLINE or OFFLINE: how the course is delivered. */
+    @Column(name = "mode", length = 20)
+    private String mode;
+
     @Column(name = "expiration_time")
     private Time expirationTime;
 

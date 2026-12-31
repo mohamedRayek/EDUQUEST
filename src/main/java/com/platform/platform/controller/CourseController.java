@@ -1,5 +1,6 @@
 package com.platform.platform.controller;
 
+import com.platform.platform.Services.AnalyticsService;
 import com.platform.platform.Services.CourseService;
 import com.platform.platform.Services.FileUploadUtil;
 import com.platform.platform.Services.RatingService;
@@ -10,6 +11,7 @@ import com.platform.platform.entity.Rating;
 import com.platform.platform.entity.RatingDistribution;
 import com.platform.platform.entity.Video;
 import com.platform.platform.entity.dto.CourseDTO;
+import com.platform.platform.entity.dto.ImageDTO;
 import com.platform.platform.repo.CourseRepository;
 import io.swagger.v3.oas.annotations.Parameter;
 import lombok.Getter;
@@ -44,6 +46,7 @@ public class CourseController {
 
     private final CourseService courseService;
     private final RatingService ratingService;
+    private final AnalyticsService analyticsService;
     private final CourseRepository courseRepository;
 
     @Value("${file.upload-dir}")
@@ -54,11 +57,24 @@ public class CourseController {
         return new ResponseEntity<>(courseService.getAllCourses(), HttpStatus.OK);
     }
 
+    /**
+     * Serving a course page also records that it was viewed: the instructor
+     * dashboard's Profile View chart is built from those rows, so the number on
+     * the chart is real traffic rather than a stored figure.
+     */
     @GetMapping("/{id}")
-    public ResponseEntity<CourseDTO> getCourseById(@PathVariable int id) {
+    public ResponseEntity<CourseDTO> getCourseById(@PathVariable int id, Authentication auth) {
         Optional<CourseDTO> course = courseService.getCourseById(id);
-        return course.map(value -> new ResponseEntity<>(value, HttpStatus.OK))
-                .orElseGet(() -> new ResponseEntity<>(HttpStatus.NOT_FOUND));
+        if (course.isEmpty()) {
+            return new ResponseEntity<>(HttpStatus.NOT_FOUND);
+        }
+        Integer studentId = null;
+        if (auth != null && auth.getPrincipal() instanceof CustomUserDetails details
+                && "STUDENT".equals(details.getUserRole())) {
+            studentId = details.getUserId();
+        }
+        analyticsService.recordView(id, studentId);
+        return new ResponseEntity<>(course.get(), HttpStatus.OK);
     }
 
     /**
@@ -99,6 +115,7 @@ public class CourseController {
             course.setSubTitle(subTitle);
             course.setDescription(description);
             course.setPrice(price);
+            course.setMode(StringUtils.hasText(form.getMode()) ? form.getMode().trim().toUpperCase() : "ONLINE");
 
             // Documents
             if (files != null && files.length > 0) {
@@ -237,6 +254,45 @@ public class CourseController {
         return ResponseEntity.ok(ratingService.getRatingDistribution(courseId));
     }
 
+    /**
+     * Adds one image to an existing course and makes it the cover: the card
+     * shows images[0], so the newest upload leads. Only image extensions pass.
+     */
+    @PostMapping(value = "/{id}/images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<?> addImage(@PathVariable int id,
+                                      @RequestParam("image") MultipartFile image,
+                                      Authentication auth) {
+        Course course = courseRepository.findById(id).orElse(null);
+        if (course == null) {
+            return new ResponseEntity<>(HttpStatus.NOT_FOUND);
+        }
+        if (image == null || image.isEmpty()) {
+            return ResponseEntity.badRequest().body(java.util.Map.of("error", "An image file is required"));
+        }
+        if (auth != null && auth.getPrincipal() instanceof CustomUserDetails details
+                && "TEACHER".equals(details.getUserRole())
+                && (course.getTeacher() == null || !details.getUserId().equals(course.getTeacher().getId()))) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(java.util.Map.of("error", "Not your course"));
+        }
+        try {
+            String saved = FileUploadUtil.saveFile(uploadDir, image, FileUploadUtil.IMAGE_EXTENSIONS);
+            Image row = new Image();
+            row.setName(image.getOriginalFilename());
+            row.setUrl("/uploads/" + saved);
+            row.setCourse(course);
+            if (course.getImages() == null) {
+                course.setImages(new ArrayList<>());
+            }
+            course.getImages().add(0, row);
+            courseRepository.save(course);
+            return new ResponseEntity<>(new ImageDTO(row.getId(), row.getUrl()), HttpStatus.CREATED);
+        } catch (IOException e) {
+            log.error("Could not store image for course {}", id, e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(java.util.Map.of("error", "Could not store the image"));
+        }
+    }
+
     /** Form object for POST /courses (multipart/form-data). */
     @Getter
     @Setter
@@ -262,5 +318,8 @@ public class CourseController {
 
         @Parameter(description = "Images: jpg, jpeg, png, gif, webp, bmp")
         private MultipartFile[] images;
+
+        @Parameter(description = "ONLINE or OFFLINE; defaults to ONLINE")
+        private String mode;
     }
 }

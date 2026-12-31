@@ -3,6 +3,8 @@ package com.platform.platform.controller;
 import com.platform.platform.Services.EnrollmentService;
 import com.platform.platform.config.CustomUserDetails;
 import com.platform.platform.entity.Course;
+import com.platform.platform.entity.Payment;
+import com.platform.platform.repo.PaymentRepository;
 import com.platform.platform.entity.dto.PaymentRequest;
 import com.platform.platform.repo.CourseRepository;
 import com.stripe.Stripe;
@@ -33,6 +35,7 @@ public class PaymentController {
 
     private final CourseRepository courseRepository;
     private final EnrollmentService enrollmentService;
+    private final PaymentRepository paymentRepository;
 
     @Value("${stripe.secret-key:}")
     private String stripeSecretKey;
@@ -44,9 +47,11 @@ public class PaymentController {
     private String currency;
 
     public PaymentController(CourseRepository courseRepository,
-                             EnrollmentService enrollmentService) {
+                             EnrollmentService enrollmentService,
+                             PaymentRepository paymentRepository) {
         this.courseRepository = courseRepository;
         this.enrollmentService = enrollmentService;
+        this.paymentRepository = paymentRepository;
     }
 
     @PostConstruct
@@ -185,6 +190,7 @@ public class PaymentController {
         }
 
         try {
+            recordPayment(intent, Integer.valueOf(studentId), Integer.valueOf(courseId));
             boolean enrolled = enrollmentService.enroll(Integer.valueOf(studentId), Integer.valueOf(courseId));
             log.info("Payment {} succeeded: student {} course {} ({})",
                     intent.getId(), studentId, courseId,
@@ -195,6 +201,28 @@ public class PaymentController {
             log.error("Payment {} succeeded but enrolment failed for student {} course {}",
                     intent.getId(), studentId, courseId, e);
         }
+    }
+
+    /**
+     * Writes the money row the instructor's dashboard reads. Amount comes from
+     * Stripe's own intent, never from our request, and a retry of the same
+     * intent does not double count.
+     */
+    private void recordPayment(PaymentIntent intent, Integer studentId, Integer courseId) {
+        if (paymentRepository.findAll().stream().anyMatch(p -> intent.getId().equals(p.getStripeIntent()))) {
+            return;
+        }
+        Course course = courseRepository.findById(courseId).orElse(null);
+        Payment p = new Payment();
+        p.setStudentId(studentId);
+        p.setCourseId(courseId);
+        p.setTeacherId(course != null && course.getTeacher() != null ? course.getTeacher().getId() : null);
+        p.setAmount(intent.getAmount() == null ? 0 : intent.getAmount() / 100.0);
+        p.setCurrency(intent.getCurrency() == null ? currency : intent.getCurrency().toUpperCase(Locale.ROOT));
+        p.setStatus("SUCCEEDED");
+        p.setStripeIntent(intent.getId());
+        p.setCreatedAt(java.time.LocalDateTime.now());
+        paymentRepository.save(p);
     }
 
     private void handleFailedPayment(Event event) {

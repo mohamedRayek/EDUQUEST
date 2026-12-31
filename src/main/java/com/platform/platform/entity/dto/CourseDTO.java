@@ -21,6 +21,12 @@ public record CourseDTO(
         Integer level,
         Integer studentNumber,
         float rate,
+        Integer teacherId,
+        String teacherName,
+        String teacherSubject,
+        Integer studentCount,
+        String mode,
+        String imageUrl,
         @Column(name = "goals", length = 2000)
         @Convert(converter = StringListConverter.class)
         List<String> goals,
