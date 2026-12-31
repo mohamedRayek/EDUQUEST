@@ -1,14 +1,17 @@
 package com.platform.platform.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 
-@Data
-@AllArgsConstructor
+@Getter
+@Setter
 @NoArgsConstructor
+@AllArgsConstructor
 @Entity
 @Table(name = "rating_distribution")
 public class RatingDistribution {
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;
@@ -28,6 +31,7 @@ public class RatingDistribution {
     @Column(name = "five_stars", columnDefinition = "integer default 0")
     private Integer fiveStars = 0;
 
+    @JsonIgnore
     @OneToOne
     @JoinColumn(name = "course_id")
     private Course course;

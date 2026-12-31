@@ -1,18 +1,30 @@
 package com.platform.platform.entity.dto;
 
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Pattern;
 import lombok.Data;
 
+/**
+ * Checkout request. The amount is NOT taken from the caller: the server reads
+ * the price of the course named by courseId. `amount` is kept only so old
+ * clients that still send it do not fail validation; it is ignored.
+ */
 @Data
 public class PaymentRequest {
-    @NotNull(message = "Amount is required")
-    private Long amount; // in EGP (not piasters)
+
+    @NotNull(message = "courseId is required")
+    private Integer courseId;
+
+    /** Ignored. Kept for backwards compatibility with the old frontend. */
+    @Deprecated
+    private Long amount;
 
     private String description;
-    private String studentId;
-    private String courseId;
 
-    @Pattern(regexp = "EGP", message = "Only EGP currency is supported")
-    private String currency = "EGP";
+    /** Ignored: the student is taken from the authenticated principal. */
+    @Deprecated
+    private String studentId;
+
+    /** Ignored: the currency comes from stripe.currency. */
+    @Deprecated
+    private String currency;
 }

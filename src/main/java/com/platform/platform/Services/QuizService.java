@@ -6,121 +6,145 @@ import com.platform.platform.entity.Quiz;
 import com.platform.platform.repo.QuestionBankRepository;
 import com.platform.platform.repo.QuestionRepository;
 import com.platform.platform.repo.QuizRepository;
-import jakarta.transaction.Transactional;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Map;
 
 @Service
 public class QuizService {
 
-    @Autowired
-    private QuizRepository quizRepository;
+    private final QuizRepository quizRepository;
+    private final QuestionRepository questionRepository;
+    private final QuestionBankRepository questionBankRepository;
 
-    @Autowired
-    private QuestionRepository questionRepository;
+    public QuizService(QuizRepository quizRepository,
+                       QuestionRepository questionRepository,
+                       QuestionBankRepository questionBankRepository) {
+        this.quizRepository = quizRepository;
+        this.questionRepository = questionRepository;
+        this.questionBankRepository = questionBankRepository;
+    }
 
-    @Autowired
-    private QuestionBankRepository questionBankRepository;
+    /**
+     * The "active" quiz is the newest one in the database. It used to be a field
+     * on this singleton service, which meant it vanished on restart and two
+     * requests could fight over it.
+     */
+    @Transactional(readOnly = true)
+    public Quiz getActiveQuiz() {
+        return quizRepository.findTopByOrderByIdDesc();
+    }
 
-    private Quiz activeQuiz;
-
-
+    @Transactional
     public Quiz createNewQuiz(String name, String subject) {
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("Quiz name is required");
+        }
+        if (subject == null || subject.isBlank()) {
+            throw new IllegalArgumentException("Quiz subject is required");
+        }
+
+        // Reuse the question bank for the subject instead of inserting a new
+        // empty bank on every call.
+        QuestionBank questionBank = questionBankRepository.findBySubject(subject).stream()
+                .findFirst()
+                .orElseGet(() -> {
+                    QuestionBank bank = new QuestionBank();
+                    bank.setSubject(subject);
+                    return questionBankRepository.save(bank);
+                });
+
         Quiz quiz = new Quiz();
         quiz.setName(name);
         quiz.setSubject(subject);
-
-        QuestionBank questionBank = new QuestionBank();
-        questionBank.setSubject(subject);
-        questionBankRepository.save(questionBank);
-
         quiz.setQuestionBank(questionBank);
-        activeQuiz = quizRepository.save(quiz);
-        return activeQuiz;
+
+        return quizRepository.save(quiz);
     }
-
-
-    public Quiz getActiveQuiz() {
-        return activeQuiz;
-    }
-
 
     @Transactional
     public Question addQuestionToActiveQuiz(Question question) {
-        if (activeQuiz != null) {
-            question.setQuiz(activeQuiz);
-            question.setQuestionBank(activeQuiz.getQuestionBank());
-            return questionRepository.save(question);
+        Quiz activeQuiz = getActiveQuiz();
+        if (activeQuiz == null) {
+            throw new IllegalStateException("No active quiz found");
         }
-        throw new RuntimeException("No active quiz found");
+        question.setQuiz(activeQuiz);
+        question.setQuestionBank(activeQuiz.getQuestionBank());
+        return questionRepository.save(question);
     }
 
-
+    @Transactional
     public void deleteQuestionFromActiveQuiz(int questionId) {
-        if (activeQuiz != null) {
-            Question question = questionRepository.findById(questionId)
-                    .orElseThrow(() -> new RuntimeException("Question not found"));
-            if (question.getQuiz().getId() == activeQuiz.getId()) {
-                questionRepository.delete(question);
-            } else {
-                throw new RuntimeException("Question doesn't belong to active quiz");
-            }
-        } else {
-            throw new RuntimeException("No active quiz found");
+        Quiz activeQuiz = getActiveQuiz();
+        if (activeQuiz == null) {
+            throw new IllegalStateException("No active quiz found");
         }
+
+        Question question = questionRepository.findById(questionId)
+                .orElseThrow(() -> new QuestionNotFoundException("Question not found"));
+
+        if (!belongsToActiveQuiz(question, activeQuiz)) {
+            throw new IllegalArgumentException("Question doesn't belong to active quiz");
+        }
+        questionRepository.delete(question);
     }
 
-
+    @Transactional
     public Question updateQuestionInActiveQuiz(int questionId, Question updatedQuestion) {
-        if (activeQuiz != null) {
-            Question existing = questionRepository.findById(questionId)
-                    .orElseThrow(() -> new RuntimeException("Question not found"));
-
-            if (existing.getQuiz().getId() == activeQuiz.getId()) {
-                existing.setQuestion(updatedQuestion.getQuestion());
-                existing.setOption1(updatedQuestion.getOption1());
-                existing.setOption2(updatedQuestion.getOption2());
-                existing.setOption3(updatedQuestion.getOption3());
-                existing.setOption4(updatedQuestion.getOption4());
-                existing.setRightChoice(updatedQuestion.getRightChoice());
-                existing.setSubject(updatedQuestion.getSubject());
-                existing.setLessonName(updatedQuestion.getLessonName());
-                existing.setCourse(updatedQuestion.getCourse());
-                return questionRepository.save(existing);
-            }
-            throw new RuntimeException("Question doesn't belong to active quiz");
+        Quiz activeQuiz = getActiveQuiz();
+        if (activeQuiz == null) {
+            throw new IllegalStateException("No active quiz found");
         }
-        throw new RuntimeException("No active quiz found");
+
+        Question existing = questionRepository.findById(questionId)
+                .orElseThrow(() -> new QuestionNotFoundException("Question not found"));
+
+        if (!belongsToActiveQuiz(existing, activeQuiz)) {
+            throw new IllegalArgumentException("Question doesn't belong to active quiz");
+        }
+
+        existing.setQuestion(updatedQuestion.getQuestion());
+        existing.setOption1(updatedQuestion.getOption1());
+        existing.setOption2(updatedQuestion.getOption2());
+        existing.setOption3(updatedQuestion.getOption3());
+        existing.setOption4(updatedQuestion.getOption4());
+        existing.setRightChoice(updatedQuestion.getRightChoice());
+        existing.setSubject(updatedQuestion.getSubject());
+        existing.setLessonName(updatedQuestion.getLessonName());
+        existing.setCourse(updatedQuestion.getCourse());
+        return questionRepository.save(existing);
     }
 
+    private boolean belongsToActiveQuiz(Question question, Quiz activeQuiz) {
+        return question.getQuiz() != null
+                && question.getQuiz().getId() != null
+                && question.getQuiz().getId().equals(activeQuiz.getId());
+    }
 
+    @Transactional(readOnly = true)
     public List<Question> getQuestionsInActiveQuiz() {
-        if (activeQuiz != null) {
-            return questionRepository.findByQuizId(activeQuiz.getId());
+        Quiz activeQuiz = getActiveQuiz();
+        if (activeQuiz == null) {
+            throw new IllegalStateException("No active quiz found");
         }
-        throw new RuntimeException("No active quiz found");
+        return questionRepository.findByQuizId(activeQuiz.getId());
     }
 
-
+    @Transactional(readOnly = true)
     public List<Question> getQuestionsByQuizId(int quizId) {
         return questionRepository.findByQuizId(quizId);
     }
 
-
+    @Transactional(readOnly = true)
     public Question getQuestionById(int questionId) {
         return questionRepository.findById(questionId)
-                .orElseThrow(() -> new RuntimeException("Question not found"));
+                .orElseThrow(() -> new QuestionNotFoundException("Question not found"));
     }
 
-    public class QuestionNotFoundException extends RuntimeException {
+    public static class QuestionNotFoundException extends RuntimeException {
         public QuestionNotFoundException(String message) {
             super(message);
         }
-
-
     }
 }

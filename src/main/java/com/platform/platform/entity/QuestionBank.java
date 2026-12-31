@@ -1,17 +1,15 @@
 package com.platform.platform.entity;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 
 import java.util.List;
 
-@Data
-@AllArgsConstructor
-@NoArgsConstructor
-@Entity
-@Setter
 @Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Entity
 public class QuestionBank {
 
     @Id
@@ -22,16 +20,7 @@ public class QuestionBank {
     @Column(name = "subject")
     private String subject;
 
-    @OneToMany(mappedBy = "questionBank",
-            cascade = CascadeType.ALL)
+    /** One mapping only. The old duplicate List<Question> quiz field was removed. */
+    @OneToMany(mappedBy = "questionBank", cascade = CascadeType.ALL)
     private List<Question> questions;
-
-
-@OneToMany(mappedBy = "questionBank",cascade = CascadeType.ALL)
-@JsonIgnore
-private List<Question>quiz;
-
-
-
-
 }

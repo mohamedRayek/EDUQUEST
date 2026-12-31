@@ -9,4 +9,6 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
 
     Page<Course> findBySubjectContainingIgnoreCaseAndTeacherIdNot(
             String subject, Integer teacherId, Pageable pageable);
+
+    Page<Course> findBySubjectContainingIgnoreCase(String subject, Pageable pageable);
 }

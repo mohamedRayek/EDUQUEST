@@ -7,28 +7,28 @@ import lombok.*;
 import java.sql.Time;
 import java.util.List;
 
-@Data
-@AllArgsConstructor
-@NoArgsConstructor
-@Entity
-@Setter
 @Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Entity
 public class Quiz {
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "quiz_id")
     private Integer id;
+
     @Column(name = "name")
     private String name;
+
     @Column(name = "time")
     private Time time;
+
     @Column(name = "subject")
     private String subject;
 
-
-
-    @OneToMany(mappedBy = "quiz",
-            cascade = CascadeType.ALL)
+    @OneToMany(mappedBy = "quiz", cascade = CascadeType.ALL)
     @JsonIgnore
     private List<Question> questions;
 
@@ -42,18 +42,15 @@ public class Quiz {
             inverseJoinColumns = @JoinColumn(name = "student_id"))
     private List<Student> students;
 
-
     @ManyToOne
     @JoinColumn(name = "question_bank_id")
     private QuestionBank questionBank;
 
-
-    @ManyToMany(fetch = FetchType.LAZY,
-            cascade = {CascadeType.PERSIST, CascadeType.MERGE,CascadeType.REFRESH,CascadeType.PERSIST})
-    @JoinTable(name = "quiz_course",
-            joinColumns = @JoinColumn(name = "course_id"),
-            inverseJoinColumns = @JoinColumn(name = "quiz_id"))
-    //@JsonIgnore
+    /**
+     * Inverse side: Course owns the quiz_course join table. Mapping it as a
+     * second owner here (with the columns the wrong way round) was a bug.
+     */
+    @JsonIgnore
+    @ManyToMany(mappedBy = "quizzes", fetch = FetchType.LAZY)
     private List<Course> course;
-
 }

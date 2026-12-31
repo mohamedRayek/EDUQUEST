@@ -7,12 +7,11 @@ import lombok.*;
 import java.sql.Time;
 import java.util.List;
 
-@Data
-@AllArgsConstructor
-@NoArgsConstructor
-@Entity
-@Setter
 @Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Entity
 public class Course {
 
     @Id
@@ -29,7 +28,7 @@ public class Course {
     @Column(name = "subject")
     private String subject;
 
-    @Column(name = "description")
+    @Column(name = "description", length = 2000)
     private String description;
 
     @Column(name = "price")
@@ -68,52 +67,41 @@ public class Course {
     @Convert(converter = StringListConverter.class)
     private List<String> includes;
 
-
-
-
-
     @ManyToOne
     @JoinColumn(name = "teacher_id")
-    //@JsonIgnore
     private Teacher teacher;
 
     @ManyToMany(fetch = FetchType.LAZY,
-            cascade = {CascadeType.PERSIST, CascadeType.MERGE,CascadeType.REFRESH,CascadeType.PERSIST})
+            cascade = {CascadeType.PERSIST, CascadeType.MERGE, CascadeType.REFRESH})
     @JoinTable(name = "course_student",
             joinColumns = @JoinColumn(name = "course_id"),
             inverseJoinColumns = @JoinColumn(name = "student_id"))
-    //@JsonIgnore
     private List<Student> students;
 
-
     @OneToMany(mappedBy = "course", cascade = CascadeType.ALL)
-    //@JsonIgnore
     private List<Video> videos;
 
     @OneToMany(mappedBy = "course", cascade = CascadeType.ALL)
-    //@JsonIgnore
     private List<Image> images;
 
     @OneToMany(mappedBy = "course", cascade = CascadeType.ALL)
-    //@JsonIgnore
     private List<File> files;
 
     @OneToMany(mappedBy = "course", cascade = CascadeType.ALL)
-    //@JsonIgnore
     private List<Schedule> schedule;
 
     @ManyToMany(fetch = FetchType.LAZY,
-            cascade = {CascadeType.PERSIST, CascadeType.MERGE,CascadeType.REFRESH,CascadeType.PERSIST})
+            cascade = {CascadeType.PERSIST, CascadeType.MERGE, CascadeType.REFRESH})
     @JoinTable(name = "quiz_course",
             joinColumns = @JoinColumn(name = "course_id"),
             inverseJoinColumns = @JoinColumn(name = "quiz_id"))
-    //@JsonIgnore
     private List<Quiz> quizzes;
 
+    /** Back-reference: served by /courses/ratings/{id}/distribution instead. */
+    @JsonIgnore
     @OneToMany(mappedBy = "course", cascade = CascadeType.ALL)
     private List<Rating> ratings;
 
     @OneToOne(mappedBy = "course", cascade = CascadeType.ALL)
     private RatingDistribution ratingDistribution;
-
 }

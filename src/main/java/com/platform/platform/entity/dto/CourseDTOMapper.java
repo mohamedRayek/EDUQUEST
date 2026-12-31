@@ -21,33 +21,39 @@ public class CourseDTOMapper implements Function<Course, CourseDTO> {
             Function<Video, VideoDTO> videoDTOMapper,
             Function<Image, ImageDTO> imageDTOMapper,
             Function<File, FileDTO> fileDTOMapper
-            ) {
+    ) {
         this.videoDTOMapper = videoDTOMapper;
         this.imageDTOMapper = imageDTOMapper;
         this.fileDTOMapper = fileDTOMapper;
     }
 
     @Override
-    public CourseDTO apply(Course Course) {
-        return new CourseDTO (
-                Course.getId(),
-                Course.getTitle(),
-                Course.getSubTitle(),
-                Course.getSubject(),
-                Course.getDescription(),
-                Course.getPrice(),
-                Course.getDiscount(),
-                Course.getDuration(),
-                Course.getLessonNumber(),
-                Course.getLevel(),
-                Course.getStudentNumber(),
-                Course.getRate(),
-                Course.getGoals(),
-                Course.getVideos().stream().map(videoDTOMapper).collect(Collectors.toList()),
-                Course.getImages().stream().map(imageDTOMapper).collect(Collectors.toList()),
-                Course.getFiles().stream().map(fileDTOMapper).collect(Collectors.toList())
+    public CourseDTO apply(Course course) {
+        // A course with no media yet is normal: an empty list, not an NPE.
+        List<VideoDTO> videos = course.getVideos() == null ? List.of()
+                : course.getVideos().stream().map(videoDTOMapper).collect(Collectors.toList());
+        List<ImageDTO> images = course.getImages() == null ? List.of()
+                : course.getImages().stream().map(imageDTOMapper).collect(Collectors.toList());
+        List<FileDTO> files = course.getFiles() == null ? List.of()
+                : course.getFiles().stream().map(fileDTOMapper).collect(Collectors.toList());
 
-
+        return new CourseDTO(
+                course.getId(),
+                course.getTitle(),
+                course.getSubTitle(),
+                course.getSubject(),
+                course.getDescription(),
+                course.getPrice(),
+                course.getDiscount(),
+                course.getDuration(),
+                course.getLessonNumber(),
+                course.getLevel(),
+                course.getStudentNumber(),
+                course.getRate(),
+                course.getGoals(),
+                videos,
+                images,
+                files
         );
     }
 }

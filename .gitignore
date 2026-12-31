@@ -31,3 +31,12 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### EDUQUEST ###
+# Uploaded media is data, not source: 31 MB of it was committed once already.
+uploads/
+.env
+.env.local
+*.java~
+
+*~

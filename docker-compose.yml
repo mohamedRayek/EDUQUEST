@@ -1,0 +1,26 @@
+# Local MySQL for development:  docker compose up -d
+# The app itself is not containerised yet (that is a later phase); this just
+# gives you the database with the right name and a dedicated user.
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: eduquest-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: e_platform
+      MYSQL_USER: eduquest
+      MYSQL_PASSWORD: ${DB_PASSWORD:-eduquest}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change-me-root}
+    ports:
+      - "3306:3306"
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - eduquest-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-p${MYSQL_ROOT_PASSWORD:-change-me-root}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  eduquest-mysql-data:

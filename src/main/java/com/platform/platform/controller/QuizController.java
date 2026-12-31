@@ -3,8 +3,8 @@ package com.platform.platform.controller;
 import com.platform.platform.Services.QuizService;
 import com.platform.platform.entity.Question;
 import com.platform.platform.entity.Quiz;
+import com.platform.platform.entity.dto.QuestionDTO;
 import lombok.Data;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -18,36 +18,33 @@ import java.util.stream.Collectors;
 @RequestMapping("/quizzes")
 public class QuizController {
 
-    @Autowired
-    private QuizService quizService;
+    private final QuizService quizService;
 
-    // إنشاء امتحان جديد
-    @PostMapping("/create")
-    public Quiz createNewQuiz(@RequestBody Map<String, String> request) {
-        String name = request.get("name");
-        String subject = request.get("subject");
-        return quizService.createNewQuiz(name, subject);
+    public QuizController(QuizService quizService) {
+        this.quizService = quizService;
     }
 
-    // الحصول على الامتحان النشط
+    // إنشاء امتحان جديد - teacher/admin only (see SecurityConfig)
+    @PostMapping("/create")
+    public Quiz createNewQuiz(@RequestBody Map<String, String> request) {
+        return quizService.createNewQuiz(request.get("name"), request.get("subject"));
+    }
+
     @GetMapping("/active")
     public Quiz getActiveQuiz() {
         return quizService.getActiveQuiz();
     }
 
-    // إضافة سؤال إلى الامتحان النشط
     @PostMapping("/questions")
     public Question addQuestionToActiveQuiz(@RequestBody Question question) {
         return quizService.addQuestionToActiveQuiz(question);
     }
 
-    // حذف سؤال من الامتحان النشط
     @DeleteMapping("/questions/{questionId}")
     public void deleteQuestionFromActiveQuiz(@PathVariable int questionId) {
         quizService.deleteQuestionFromActiveQuiz(questionId);
     }
 
-    // تعديل سؤال في الامتحان النشط
     @PutMapping("/questions/{questionId}")
     public Question updateQuestionInActiveQuiz(
             @PathVariable int questionId,
@@ -55,21 +52,24 @@ public class QuizController {
         return quizService.updateQuestionInActiveQuiz(questionId, updatedQuestion);
     }
 
-    // الحصول على جميع الأسئلة في الامتحان النشط
+    /**
+     * Questions for the active quiz WITHOUT the answer key. This endpoint is
+     * readable by students, so rightChoice must not leave the server.
+     */
     @GetMapping("/questions")
-    public List<Question> getQuestionsInActiveQuiz() {
-        return quizService.getQuestionsInActiveQuiz();
+    public List<QuestionDTO> getQuestionsInActiveQuiz() {
+        return quizService.getQuestionsInActiveQuiz().stream()
+                .map(QuestionDTO::from)
+                .toList();
     }
 
-    // حساب نتيجة الامتحان
-    // Calculate quiz result
     @PostMapping("/submit")
     public ResponseEntity<QuizResult> calculateQuizResult(@RequestBody List<StudentAnswer> studentAnswers) {
         try {
             Quiz activeQuiz = quizService.getActiveQuiz();
             if (activeQuiz == null) {
                 return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                        .body(new QuizResult("No active quiz found", 0, 0, 0,0));
+                        .body(new QuizResult("No active quiz found", 0, 0, 0, 0));
             }
 
             List<Question> allQuestions = quizService.getQuestionsByQuizId(activeQuiz.getId());
@@ -84,33 +84,38 @@ public class QuizController {
                 Question question = questionMap.get(answer.getQuestionId());
                 if (question != null) {
                     attemptedQuestions++;
-                    if (Character.toLowerCase(question.getRightChoice()) ==
-                            Character.toLowerCase(answer.getSelectedAnswer())) {
+                    // A question with no answer key counts as unattempted, not as
+                    // "everyone got it wrong" (that was the old '\u0000' char).
+                    Character right = question.getRightChoice();
+                    if (right != null
+                            && Character.toLowerCase(right)
+                            == Character.toLowerCase(answer.getSelectedAnswer())) {
                         correctCount++;
                     }
                 }
             }
 
-            double scorePercentage = totalQuestions > 0 ?
-                    ((double) correctCount / totalQuestions) * 100 : 0;
+            double scorePercentage = totalQuestions > 0
+                    ? ((double) correctCount / totalQuestions) * 100
+                    : 0;
 
             return ResponseEntity.ok(new QuizResult(
                     "Quiz results calculated",
                     correctCount,
                     totalQuestions,
                     scorePercentage,
-                    attemptedQuestions
-            ));
+                    attemptedQuestions));
+
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(new QuizResult("Error calculating results: " + e.getMessage(),
-                            0, 0, 0,0));
+                            0, 0, 0, 0));
         }
     }
 
     @Data
     public static class StudentAnswer {
-        private int questionId;  // Changed from Question object to questionId
+        private int questionId;
         private char selectedAnswer;
     }
 

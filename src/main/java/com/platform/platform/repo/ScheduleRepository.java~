@@ -1,4 +1,0 @@
-package com.platform.platform.repo;
-
-public interface ScheduleRepository {
-}
