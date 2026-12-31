@@ -43,6 +43,11 @@ public class WalletController {
     @GetMapping("/withdrawals")
     public ResponseEntity<List<WithdrawalDTO>> withdrawals(Authentication auth) {
         CustomUserDetails me = me(auth);
+        // Withdrawals belong to a teacher id space; a student whose id happened to
+        // match a teacher's would otherwise read that teacher's payouts.
+        if (!"TEACHER".equals(me.getUserRole())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
         return ResponseEntity.ok(walletService.withdrawals(me.getUserId()));
     }
 

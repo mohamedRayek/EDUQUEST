@@ -22,9 +22,11 @@ public class AnalyticsController {
     @GetMapping("/teacher/{teacherId}")
     public ResponseEntity<TeacherAnalyticsDTO> teacher(@PathVariable Integer teacherId, Authentication auth) {
         CustomUserDetails me = (CustomUserDetails) auth.getPrincipal();
-        boolean isTeacher = "TEACHER".equals(me.getUserRole());
-        // A teacher may only read their own numbers; an admin may read any.
-        if (isTeacher && !teacherId.equals(me.getUserId())) {
+        // Only an admin or that exact teacher. A student used to pass this check
+        // because it only rejected other teachers.
+        boolean admin = "ADMIN".equals(me.getUserRole());
+        boolean self = "TEACHER".equals(me.getUserRole()) && teacherId.equals(me.getUserId());
+        if (!admin && !self) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
         return ResponseEntity.ok(analyticsService.teacherSummary(teacherId));

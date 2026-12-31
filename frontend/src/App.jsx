@@ -1,6 +1,7 @@
 import { Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './lib/auth.jsx';
 import RequireAuth from './components/RequireAuth.jsx';
+import RequireEnrollment from './components/RequireEnrollment.jsx';
 import AppShell from './components/AppShell.jsx';
 import TeacherShell from './components/TeacherShell.jsx';
 
@@ -47,13 +48,26 @@ export default function App() {
         <Route path="/signup" element={<Signup />} />
         <Route path="/courses" element={<Courses />} />
         <Route path="/course/:id" element={<CourseDetail />} />
-        <Route path="/course/:id/payment" element={<Payment />} />
-        <Route path="/course/:id/watch" element={<WatchCourse />} />
-        <Route path="/quiz" element={<Quiz />} />
-        <Route path="/question-bank" element={<QuestionBank />} />
-        <Route path="/teacher/lectures" element={<ChoseLecture />} />
-        <Route path="/teacher/create-quiz" element={<CreateQuiz />} />
-        <Route path="/score" element={<Score />} />
+        {/* signed in, and for the paid screens: enrolled in that course */}
+        <Route
+          path="/course/:id/payment"
+          element={<RequireAuth><Payment /></RequireAuth>}
+        />
+        <Route
+          path="/course/:id/watch"
+          element={<RequireEnrollment><WatchCourse /></RequireEnrollment>}
+        />
+        <Route path="/quiz" element={<RequireAuth><Quiz /></RequireAuth>} />
+        <Route path="/question-bank" element={<RequireAuth><QuestionBank /></RequireAuth>} />
+        <Route path="/score" element={<RequireAuth><Score /></RequireAuth>} />
+        <Route
+          path="/teacher/lectures"
+          element={<RequireAuth role="TEACHER"><ChoseLecture /></RequireAuth>}
+        />
+        <Route
+          path="/teacher/create-quiz"
+          element={<RequireAuth role="TEACHER"><CreateQuiz /></RequireAuth>}
+        />
 
         {/* student shell */}
         <Route

@@ -8,6 +8,8 @@ import java.util.List;
 
 public interface QuizRepository extends JpaRepository<Quiz, Integer> {
 
+    java.util.Optional<Quiz> findTopByTeacherIdOrderByIdDesc(Integer teacherId);
+
     List<Quiz> findBySubject(String subject);
     List<Quiz> findByTeacherId(int teacherId);
     Quiz findTopByOrderByIdDesc();

@@ -2,8 +2,11 @@ package com.platform.platform.Services;
 
 import com.platform.platform.entity.Question;
 import com.platform.platform.entity.QuestionBank;
+import com.platform.platform.entity.Course;
 import com.platform.platform.entity.Quiz;
 import com.platform.platform.repo.QuestionBankRepository;
+import com.platform.platform.repo.TeacherRepository;
+import com.platform.platform.repo.CourseRepository;
 import com.platform.platform.repo.QuestionRepository;
 import com.platform.platform.repo.QuizRepository;
 import org.springframework.stereotype.Service;
@@ -17,13 +20,19 @@ public class QuizService {
     private final QuizRepository quizRepository;
     private final QuestionRepository questionRepository;
     private final QuestionBankRepository questionBankRepository;
+    private final TeacherRepository teacherRepository;
+    private final CourseRepository courseRepository;
 
     public QuizService(QuizRepository quizRepository,
                        QuestionRepository questionRepository,
-                       QuestionBankRepository questionBankRepository) {
+                       QuestionBankRepository questionBankRepository,
+                       TeacherRepository teacherRepository,
+                       CourseRepository courseRepository) {
         this.quizRepository = quizRepository;
         this.questionRepository = questionRepository;
         this.questionBankRepository = questionBankRepository;
+        this.teacherRepository = teacherRepository;
+        this.courseRepository = courseRepository;
     }
 
     /**
@@ -31,13 +40,50 @@ public class QuizService {
      * on this singleton service, which meant it vanished on restart and two
      * requests could fight over it.
      */
+    /**
+     * The quiz a caller is working on.
+     *
+     * It used to be "the newest quiz in the whole database", so every teacher
+     * and every student shared one quiz and any teacher could edit another
+     * teacher's questions. Now a teacher gets their own newest quiz, a student
+     * gets the newest quiz of a course they are enrolled in, and an admin gets
+     * the newest overall.
+     */
+    @Transactional(readOnly = true)
+    public Quiz getActiveQuizFor(Integer userId, String role) {
+        if ("TEACHER".equals(role) && userId != null) {
+            return quizRepository.findTopByTeacherIdOrderByIdDesc(userId).orElse(null);
+        }
+        if ("STUDENT".equals(role) && userId != null) {
+            Quiz newest = null;
+            for (Course course : courseRepository.findAll()) {
+                if (course.getStudents() == null || course.getQuizzes() == null) {
+                    continue;
+                }
+                boolean enrolled = course.getStudents().stream()
+                        .anyMatch(s -> s.getId() != null && s.getId().equals(userId));
+                if (!enrolled) {
+                    continue;
+                }
+                for (Quiz quiz : course.getQuizzes()) {
+                    if (newest == null || (quiz.getId() != null && quiz.getId() > newest.getId())) {
+                        newest = quiz;
+                    }
+                }
+            }
+            return newest;
+        }
+        return quizRepository.findTopByOrderByIdDesc();
+    }
+
+    /** Kept for internal callers that already resolved the caller's quiz. */
     @Transactional(readOnly = true)
     public Quiz getActiveQuiz() {
         return quizRepository.findTopByOrderByIdDesc();
     }
 
     @Transactional
-    public Quiz createNewQuiz(String name, String subject) {
+    public Quiz createNewQuiz(String name, String subject, Integer teacherId) {
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("Quiz name is required");
         }
@@ -59,8 +105,45 @@ public class QuizService {
         quiz.setName(name);
         quiz.setSubject(subject);
         quiz.setQuestionBank(questionBank);
+        if (teacherId != null) {
+            quiz.setTeacher(teacherRepository.findById(teacherId).orElse(null));
+        }
 
         return quizRepository.save(quiz);
+    }
+
+    /** Saves a question into the quiz the caller owns. */
+    @Transactional
+    public Question saveQuestion(Question question) {
+        return questionRepository.save(question);
+    }
+
+    /** Deletes a question only if it is inside the given (owned) quiz. */
+    @Transactional
+    public void deleteQuestionInQuiz(Quiz quiz, int questionId) {
+        Question question = questionRepository.findById(questionId)
+                .orElseThrow(() -> new QuestionNotFoundException("Question not found"));
+        if (question.getQuiz() == null || !quiz.getId().equals(question.getQuiz().getId())) {
+            throw new IllegalArgumentException("That question is not in your quiz");
+        }
+        questionRepository.delete(question);
+    }
+
+    /** Updates a question only if it is inside the given (owned) quiz. */
+    @Transactional
+    public Question updateQuestionInQuiz(Quiz quiz, int questionId, Question updated) {
+        Question question = questionRepository.findById(questionId)
+                .orElseThrow(() -> new QuestionNotFoundException("Question not found"));
+        if (question.getQuiz() == null || !quiz.getId().equals(question.getQuiz().getId())) {
+            throw new IllegalArgumentException("That question is not in your quiz");
+        }
+        question.setQuestion(updated.getQuestion());
+        question.setOption1(updated.getOption1());
+        question.setOption2(updated.getOption2());
+        question.setOption3(updated.getOption3());
+        question.setOption4(updated.getOption4());
+        question.setRightChoice(updated.getRightChoice());
+        return questionRepository.save(question);
     }
 
     @Transactional

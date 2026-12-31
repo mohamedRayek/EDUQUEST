@@ -1,7 +1,9 @@
 package com.platform.platform.controller;
 
 import com.platform.platform.Services.AnalyticsService;
+import com.platform.platform.Services.CourseAccess;
 import com.platform.platform.Services.CourseService;
+import com.platform.platform.Services.MediaSigner;
 import com.platform.platform.Services.FileUploadUtil;
 import com.platform.platform.Services.RatingService;
 import com.platform.platform.config.CustomUserDetails;
@@ -11,6 +13,9 @@ import com.platform.platform.entity.Rating;
 import com.platform.platform.entity.RatingDistribution;
 import com.platform.platform.entity.Video;
 import com.platform.platform.entity.dto.CourseDTO;
+import com.platform.platform.entity.dto.RatingDTO;
+import com.platform.platform.entity.dto.FileDTO;
+import com.platform.platform.entity.dto.VideoDTO;
 import com.platform.platform.entity.dto.ImageDTO;
 import com.platform.platform.repo.CourseRepository;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -47,6 +52,8 @@ public class CourseController {
     private final CourseService courseService;
     private final RatingService ratingService;
     private final AnalyticsService analyticsService;
+    private final CourseAccess courseAccess;
+    private final MediaSigner mediaSigner;
     private final CourseRepository courseRepository;
 
     @Value("${file.upload-dir}")
@@ -64,17 +71,40 @@ public class CourseController {
      */
     @GetMapping("/{id}")
     public ResponseEntity<CourseDTO> getCourseById(@PathVariable int id, Authentication auth) {
-        Optional<CourseDTO> course = courseService.getCourseById(id);
-        if (course.isEmpty()) {
+        Optional<CourseDTO> found = courseService.getCourseById(id);
+        if (found.isEmpty()) {
             return new ResponseEntity<>(HttpStatus.NOT_FOUND);
         }
-        Integer studentId = null;
-        if (auth != null && auth.getPrincipal() instanceof CustomUserDetails details
-                && "STUDENT".equals(details.getUserRole())) {
-            studentId = details.getUserId();
+        CourseAccess.Level level = courseAccess.level(id, auth);
+        CourseDTO shaped = shape(found.get(), level);
+
+        CustomUserDetails me = courseAccess.principal(auth);
+        analyticsService.recordView(id, me != null && "STUDENT".equals(me.getUserRole()) ? me.getUserId() : null);
+        return new ResponseEntity<>(shaped, HttpStatus.OK);
+    }
+
+    /**
+     * Public callers get the course page and the first lesson as a free preview;
+     * files and every other lesson are removed rather than hidden in the client.
+     * The URLs that survive are signed and short-lived.
+     */
+    private CourseDTO shape(CourseDTO course, CourseAccess.Level level) {
+        boolean full = level != CourseAccess.Level.PUBLIC;
+        List<VideoDTO> videos = course.videos() == null ? List.of() : course.videos();
+        if (!full && videos.size() > 1) {
+            videos = List.of(videos.get(0));
         }
-        analyticsService.recordView(id, studentId);
-        return new ResponseEntity<>(course.get(), HttpStatus.OK);
+        List<VideoDTO> signedVideos = videos.stream()
+                .map(v -> new VideoDTO(v.id(), mediaSigner.sign(v.url()), v.title()))
+                .toList();
+        List<FileDTO> files = full && course.files() != null
+                ? course.files().stream().map(f -> new FileDTO(f.id(), mediaSigner.sign(f.url()), f.name())).toList()
+                : List.of();
+        return new CourseDTO(course.id(), course.title(), course.subTitle(), course.subject(),
+                course.description(), course.price(), course.discount(), course.duration(),
+                course.lessonNumber(), course.level(), course.studentNumber(), course.rate(),
+                course.teacherId(), course.teacherName(), course.teacherSubject(), course.studentCount(),
+                course.mode(), course.imageUrl(), course.goals(), signedVideos, course.images(), files);
     }
 
     /**
@@ -184,7 +214,8 @@ public class CourseController {
             }
 
             Course savedCourse = courseService.saveCourse(course);
-            return new ResponseEntity<>(savedCourse, HttpStatus.CREATED);
+            return new ResponseEntity<>(courseService.getCourseById(savedCourse.getId())
+                    .orElseThrow(() -> new IllegalStateException("Course disappeared after save")), HttpStatus.CREATED);
 
         } catch (IOException e) {
             log.error("Upload failed", e);
@@ -194,14 +225,23 @@ public class CourseController {
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<Course> updateCourse(@PathVariable int id,
-                                               @RequestBody Course courseDetails) {
+    public ResponseEntity<?> updateCourse(@PathVariable int id,
+                                          @RequestBody Course courseDetails,
+                                          Authentication auth) {
+        if (!courseAccess.owns(id, auth)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(java.util.Map.of("error", "You do not own this course"));
+        }
         Course updatedCourse = courseService.updateCourse(id, courseDetails);
-        return new ResponseEntity<>(updatedCourse, HttpStatus.OK);
+        return ResponseEntity.ok(courseService.getCourseById(updatedCourse.getId()).orElse(null));
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteCourse(@PathVariable int id) {
+    public ResponseEntity<?> deleteCourse(@PathVariable int id, Authentication auth) {
+        if (!courseAccess.owns(id, auth)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(java.util.Map.of("error", "You do not own this course"));
+        }
         courseService.deleteCourse(id);
         return new ResponseEntity<>(HttpStatus.NO_CONTENT);
     }
@@ -213,7 +253,7 @@ public class CourseController {
      * exclusion instead of casting null / using the admin's id as a teacher id.
      */
     @GetMapping("/search")
-    public ResponseEntity<List<Course>> searchCoursesBySubject(
+    public ResponseEntity<List<CourseDTO>> searchCoursesBySubject(
             @RequestParam String subject,
             Authentication authentication) {
 
@@ -231,7 +271,10 @@ public class CourseController {
                         subject, currentTeacherId, limit))
                 .getContent();
 
-        return ResponseEntity.ok(courses);
+        return ResponseEntity.ok(courses.stream()
+                .map(c -> courseService.getCourseById(c.getId()).orElse(null))
+                .filter(java.util.Objects::nonNull)
+                .toList());
     }
 
     /**
@@ -239,14 +282,14 @@ public class CourseController {
      * longer read from the request, and the service checks enrolment.
      */
     @PostMapping("/ratings/{courseId}/rate")
-    public ResponseEntity<Rating> rateCourse(
+    public ResponseEntity<RatingDTO> rateCourse(
             @PathVariable Integer courseId,
             @RequestParam Integer stars,
             Authentication authentication) {
 
         CustomUserDetails userDetails = (CustomUserDetails) authentication.getPrincipal();
         Rating rating = ratingService.addRating(courseId, userDetails.getUserId(), stars);
-        return ResponseEntity.ok(rating);
+        return ResponseEntity.ok(new RatingDTO(rating.getId(), courseId, rating.getStars(), rating.getCreatedAt()));
     }
 
     @GetMapping("/ratings/{courseId}/distribution")

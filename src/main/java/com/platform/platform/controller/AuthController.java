@@ -40,6 +40,10 @@ import java.util.Map;
 @RequiredArgsConstructor
 @Slf4j
 public class AuthController {
+    /** Set to true only when a reverse proxy you control sets X-Forwarded-For. */
+    @org.springframework.beans.factory.annotation.Value("${app.trust-proxy:false}")
+    private boolean trustProxy;
+
 
     private final AuthenticationManager authenticationManager;
     private final AdminRepository adminRepository;
@@ -178,10 +182,20 @@ public class AuthController {
         return email == null ? null : email.trim().toLowerCase(Locale.ROOT);
     }
 
+    /**
+     * The address used for login throttling.
+     *
+     * X-Forwarded-For is written by the client and can name any address, so
+     * trusting it lets an attacker rotate the key and never trip the lockout.
+     * It is only read when the deployment says a proxy sits in front
+     * (app.trust-proxy=true); otherwise the socket address is the truth.
+     */
     private String clientAddress(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (StringUtils.hasText(forwarded)) {
-            return forwarded.split(",")[0].trim();
+        if (trustProxy) {
+            String forwarded = request.getHeader("X-Forwarded-For");
+            if (StringUtils.hasText(forwarded)) {
+                return forwarded.split(",")[0].trim();
+            }
         }
         return request.getRemoteAddr();
     }

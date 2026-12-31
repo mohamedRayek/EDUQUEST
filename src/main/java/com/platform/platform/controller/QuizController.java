@@ -3,7 +3,9 @@ package com.platform.platform.controller;
 import com.platform.platform.Services.QuizService;
 import com.platform.platform.entity.Question;
 import com.platform.platform.entity.Quiz;
+import com.platform.platform.config.CustomUserDetails;
 import com.platform.platform.entity.dto.QuestionDTO;
+import org.springframework.security.core.Authentication;
 import lombok.Data;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -26,30 +28,67 @@ public class QuizController {
 
     // إنشاء امتحان جديد - teacher/admin only (see SecurityConfig)
     @PostMapping("/create")
-    public Quiz createNewQuiz(@RequestBody Map<String, String> request) {
-        return quizService.createNewQuiz(request.get("name"), request.get("subject"));
+    public Quiz createNewQuiz(@RequestBody Map<String, String> request, Authentication auth) {
+        CustomUserDetails me = (CustomUserDetails) auth.getPrincipal();
+        Integer teacherId = "TEACHER".equals(me.getUserRole()) ? me.getUserId() : null;
+        return quizService.createNewQuiz(request.get("name"), request.get("subject"), teacherId);
     }
 
+    /** The caller's own quiz: a teacher's newest, a student's enrolled-course quiz. */
     @GetMapping("/active")
-    public Quiz getActiveQuiz() {
-        return quizService.getActiveQuiz();
+    public ResponseEntity<Quiz> getActiveQuiz(Authentication auth) {
+        CustomUserDetails me = (CustomUserDetails) auth.getPrincipal();
+        Quiz quiz = quizService.getActiveQuizFor(me.getUserId(), me.getUserRole());
+        if (quiz == null) {
+            return ResponseEntity.noContent().build();
+        }
+        return ResponseEntity.ok(quiz);
     }
 
     @PostMapping("/questions")
-    public Question addQuestionToActiveQuiz(@RequestBody Question question) {
-        return quizService.addQuestionToActiveQuiz(question);
+    public ResponseEntity<?> addQuestionToActiveQuiz(@RequestBody Question question, Authentication auth) {
+        Quiz quiz = ownedQuiz(auth);
+        if (quiz == null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "You have no quiz of your own to add questions to"));
+        }
+        question.setQuiz(quiz);
+        question.setQuestionBank(quiz.getQuestionBank());
+        return ResponseEntity.ok(quizService.saveQuestion(question));
     }
 
     @DeleteMapping("/questions/{questionId}")
-    public void deleteQuestionFromActiveQuiz(@PathVariable int questionId) {
-        quizService.deleteQuestionFromActiveQuiz(questionId);
+    public ResponseEntity<?> deleteQuestionFromActiveQuiz(@PathVariable int questionId, Authentication auth) {
+        Quiz quiz = ownedQuiz(auth);
+        if (quiz == null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        quizService.deleteQuestionInQuiz(quiz, questionId);
+        return ResponseEntity.noContent().build();
     }
 
     @PutMapping("/questions/{questionId}")
-    public Question updateQuestionInActiveQuiz(
+    public ResponseEntity<?> updateQuestionInActiveQuiz(
             @PathVariable int questionId,
-            @RequestBody Question updatedQuestion) {
-        return quizService.updateQuestionInActiveQuiz(questionId, updatedQuestion);
+            @RequestBody Question updatedQuestion,
+            Authentication auth) {
+        Quiz quiz = ownedQuiz(auth);
+        if (quiz == null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        return ResponseEntity.ok(quizService.updateQuestionInQuiz(quiz, questionId, updatedQuestion));
+    }
+
+    /**
+     * The quiz this caller may author. Admins get the newest quiz; a teacher
+     * gets their own, and an empty one means they have none yet.
+     */
+    private Quiz ownedQuiz(Authentication auth) {
+        CustomUserDetails me = (CustomUserDetails) auth.getPrincipal();
+        if ("ADMIN".equals(me.getUserRole())) {
+            return quizService.getActiveQuiz();
+        }
+        return quizService.getActiveQuizFor(me.getUserId(), me.getUserRole());
     }
 
     /**

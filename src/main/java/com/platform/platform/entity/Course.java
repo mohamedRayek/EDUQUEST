@@ -71,16 +71,20 @@ public class Course {
     @Convert(converter = StringListConverter.class)
     private List<String> includes;
 
-    @ManyToOne
-    @JoinColumn(name = "teacher_id")
-    private Teacher teacher;
-
+    /** The roster is never part of a course response: names, emails, phones. */
+    @JsonIgnore
     @ManyToMany(fetch = FetchType.LAZY,
             cascade = {CascadeType.PERSIST, CascadeType.MERGE, CascadeType.REFRESH})
     @JoinTable(name = "course_student",
             joinColumns = @JoinColumn(name = "course_id"),
             inverseJoinColumns = @JoinColumn(name = "student_id"))
     private List<Student> students;
+
+    /** Serialised through CourseDTO (teacherId/teacherName), never as the account row. */
+    @JsonIgnore
+    @ManyToOne
+    @JoinColumn(name = "teacher_id")
+    private Teacher teacher;
 
     @OneToMany(mappedBy = "course", cascade = CascadeType.ALL)
     private List<Video> videos;
